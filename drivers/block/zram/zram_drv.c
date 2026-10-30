@@ -2877,8 +2877,6 @@ static int zram_add(void)
 {
 	struct zram *zram;
 	int ret, device_id;
-	unsigned long total_mem = (u64)totalram_pages() << PAGE_SHIFT; // 总物理内存
-	u64 default_disksize = _round_up(total_mem, 1ULL << 30);
 
 	zram = kzalloc(sizeof(struct zram), GFP_KERNEL);
 	if (!zram)
@@ -2921,44 +2919,19 @@ static int zram_add(void)
 
 	comp_algorithm_set(zram, ZRAM_PRIMARY_COMP, default_compressor);
 
-	/* Actual capacity set using sysfs (/sys/block/zram<id>/disksize */
+	/*
+	 * Leave disksize at 0. init sets lz4 and the 6 GB cap through
+	 * sysfs. A size set here makes those stores return -EBUSY.
+	 */
 	set_capacity(zram->disk, 0);
 
-	down_write(&zram->init_lock);
-	if (!zram_meta_alloc(zram, default_disksize)) {
-		up_write(&zram->init_lock);
-		ret = -ENOMEM;
-		goto out_cleanup_disk;
-	}
-
-	for (u32 prio = 0; prio < ZRAM_MAX_COMPS; prio++) {
-		if (!zram->comp_algs[prio])
-			continue;
-
-		struct zcomp *comp = zcomp_create(zram->comp_algs[prio]);
-		if (IS_ERR(comp)) {
-			pr_err("Cannot initialise %s compressing backend\n",
-				zram->comp_algs[prio]);
-			zram_destroy_comps(zram); // 清理已创建的压缩器
-			zram_meta_free(zram, default_disksize); // 释放元数据
-			up_write(&zram->init_lock);
-			ret = PTR_ERR(comp);
-			goto out_cleanup_disk;
-		}
-		zram->comps[prio] = comp;
-		zram->num_active_comps++;
-	}
-
-	zram->disksize = default_disksize;
-	set_capacity_and_notify(zram->disk, zram->disksize >> SECTOR_SHIFT);
-	#ifdef CONFIG_ZRAM_WRITEBACK
+#ifdef CONFIG_ZRAM_WRITEBACK
 	zram_init_shrinker(zram);
 	if (!zram->zram_shrinker)
 		goto out_cleanup_disk;
 	if (list_lru_init(&zram->zram_list_lru))
 		goto lru_fail;
-	#endif /* CONFIG_ZRAM_WRITEBACK */
-	up_write(&zram->init_lock);
+#endif
 
 	/* zram devices sort of resembles non-rotational disks */
 	blk_queue_flag_set(QUEUE_FLAG_NONROT, zram->disk->queue);
@@ -2993,7 +2966,7 @@ static int zram_add(void)
 		goto out_cleanup_disk;
 
 	zram_debugfs_register(zram);
-	pr_info("Added device: %s with default size %llu bytes\n", zram->disk->disk_name, default_disksize);
+	pr_info("Added device: %s\n", zram->disk->disk_name);
 	return device_id;
 lru_fail:
 	unregister_shrinker(zram->zram_shrinker);
@@ -3260,14 +3233,10 @@ static int monitor_func(void *data)
 		if (exec_count == 10) {
 			combined_pressure_factor_percent = calculate_pressure_factor_log_slow_to_fast_kernel(mem_usage, avg_zram_usage, 50ULL, 200ULL);
 			batch_size = div64_ul(768 * combined_pressure_factor_percent, 100ULL);
-			pr_info("combined_pressure_factor_percent=%llu, batch_size=%llu\n", combined_pressure_factor_percent, batch_size);
 			exec_count = 0;
 		}
-		
-		pr_info("zram_count=%d, avg_zram_usage=%lu%%, mem_usage=%d%%\n",
-			zram_count, avg_zram_usage, mem_usage);
 
-        schedule_timeout_interruptible(CHECK_INTERVAL);
+		schedule_timeout_interruptible(CHECK_INTERVAL);
     }
 
     return 0;
