@@ -2431,7 +2431,7 @@ static int haptics_enable_play(struct haptics_chip *chip, bool en)
 	}
 
 	haptics_read(chip, chip->hbst_addr_base, 0x09, &val, 1);
-	dev_err(chip->dev, "haptics_enable_play, 0xf209=0x%x\n", val);
+	dev_dbg(chip->dev, "haptics_enable_play, 0xf209=0x%x\n", val);
 
 	if (!en)
 		haptics_wait_brake_complete(chip);
@@ -3258,7 +3258,7 @@ static int haptics_load_custom_effect(struct haptics_chip *chip,
 	dev_dbg(chip->dev, "custom data length %d with play-rate %d Hz\n",
 			custom_data.length, custom_data.play_rate_hz);
 #else
-	dev_err(chip->dev, "custom data %d length %d with play-rate %d Hz,magnitude=0x%x\n",
+	dev_dbg(chip->dev, "custom data %d length %d with play-rate %d Hz,magnitude=0x%x\n",
 			custom_data.idx, custom_data.length, custom_data.play_rate_hz, magnitude);
 #endif
 	rc = haptics_convert_sample_period(chip, custom_data.play_rate_hz);
